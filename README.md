@@ -13,10 +13,16 @@ npm install
 ## Usage
 
 ```sh
-npm start -- "What is the capital of Japan?"
-npm start -- --json "What is the capital of Japan?"
+npm start -- "What is the weather in Amsterdam and the TSLA stock price?"
+npm start -- --json "What time is it in Tokyo?"
 echo "Summarize this" | node src/index.ts
 ```
+
+## Tools
+
+- `get_time`: Current local time for any IANA timezone.
+- `get_weather`: Live current weather for any city via Open-Meteo.
+- `get_stock_price`: Latest quote for any ticker symbol via Yahoo Finance.
 
 ## Configuration
 

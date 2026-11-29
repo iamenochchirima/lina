@@ -56,7 +56,7 @@ try {
 
     for await (const event of runAgentStream({
       turns: [{ role: "user", content: prompt }],
-      tools: toolsFor(["time"]),
+      tools: toolsFor(["time", "weather", "stock"]),
       config,
     })) {
       if (event.type === "delta") {
