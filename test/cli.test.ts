@@ -9,7 +9,7 @@ import { test } from "node:test";
 const entry = fileURLToPath(new URL("../src/index.ts", import.meta.url));
 
 function invoke(args: string[], options: { input?: string; envFile?: string; configured?: boolean } = {}) {
-  const cwd = mkdtempSync(join(tmpdir(), "agent-cli-"));
+  const cwd = mkdtempSync(join(tmpdir(), "lina-cli-"));
   try {
     if (options.envFile) writeFileSync(join(cwd, ".env"), options.envFile);
     const env = { ...process.env };
@@ -22,8 +22,12 @@ function invoke(args: string[], options: { input?: string; envFile?: string; con
     }
     const preload = `globalThis.fetch = async (_url, init) => {
       const request = JSON.parse(init.body);
-      if (request.model !== 'test/model' || init.headers.Authorization !== 'Bearer test-key') throw new Error('Unexpected configuration');
-      return Response.json({ model: request.model, choices: [{message: {content: request.messages[0].content}, finish_reason: 'stop'}] });
+      if (request.model !== 'test/model' || init.headers.Authorization !== 'Bearer test-key') {
+        throw new Error('Unexpected configuration');
+      }
+      const chunk = { model: request.model, choices: [{ delta: { content: request.messages[0].content } }] };
+      const body = "data: " + JSON.stringify(chunk) + "\\n\\ndata: [DONE]\\n\\n";
+      return new Response(body, { headers: { "Content-Type": "text/event-stream" } });
     };`;
     return spawnSync(process.execPath, ["--import", `data:text/javascript,${encodeURIComponent(preload)}`, entry, ...args], {
       cwd, env, input: options.input ?? "", encoding: "utf8", timeout: 5000,
@@ -40,13 +44,13 @@ test("plain output contains only the response", () => {
   assert.equal(result.stderr, "");
 });
 
-test("piped input and JSON output work without an eval harness", () => {
+test("piped input and JSON output work cleanly", () => {
   const result = invoke(["--json"], { input: "A multiline\nprompt" });
   assert.equal(result.status, 0, result.stderr);
   const body = JSON.parse(result.stdout);
   assert.equal(body.text, "A multiline\nprompt");
   assert.equal(body.model, "test/model");
-  assert.equal(body.usage, null);
+  assert.deepEqual(body.tools, []);
   assert.equal(result.stderr, "");
 });
 

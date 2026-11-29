@@ -1,5 +1,7 @@
 import { existsSync } from "node:fs";
-import { DEFAULT_MODEL, run } from "./agent.ts";
+import { DEFAULT_MODEL } from "./agent.ts";
+import { runAgentStream } from "./agent-loop.ts";
+import { toolsFor } from "./tools.ts";
 
 const help = `Usage:
   npm start -- "Your prompt"
@@ -15,8 +17,7 @@ Configuration:
   OPENROUTER_API_KEY   Your API key.
   OPENROUTER_MODEL     An OpenRouter model ID. Defaults to google/gemini-2.5-flash.
 
-Reads .env from the current directory. Existing environment variables take precedence.
-Each invocation makes one request. No conversation history or tools are provided.`;
+Reads .env from the current directory. Existing environment variables take precedence.`;
 
 try {
   const args = process.argv.slice(2);
@@ -43,11 +44,40 @@ try {
     if (!prompt.trim()) throw new Error("Provide a non-empty prompt. Use --help for usage.");
     if (existsSync(".env")) process.loadEnvFile(".env");
 
-    const result = await run(prompt, {
+    const config = {
       apiKey: process.env.OPENROUTER_API_KEY ?? "",
       model: process.env.OPENROUTER_MODEL ?? DEFAULT_MODEL,
-    });
-    console.log(json ? JSON.stringify(result) : result.text);
+    };
+
+    let text = "";
+    let model = config.model;
+    let durationMs = 0;
+    const tools: { id: string; name: string; arguments: string; result?: string }[] = [];
+
+    for await (const event of runAgentStream({
+      turns: [{ role: "user", content: prompt }],
+      tools: toolsFor(["time"]),
+      config,
+    })) {
+      if (event.type === "delta") {
+        text += event.text;
+        if (!json) process.stdout.write(event.text);
+      } else if (event.type === "tool_call") {
+        tools.push({ id: event.id, name: event.name, arguments: event.arguments });
+      } else if (event.type === "tool_result") {
+        const entry = tools.find((item) => item.id === event.id);
+        if (entry) entry.result = event.result;
+      } else if (event.type === "done") {
+        model = event.model;
+        durationMs = event.durationMs;
+      }
+    }
+
+    if (json) {
+      console.log(JSON.stringify({ text, requestedModel: config.model, model, durationMs, tools }));
+    } else if (!text.endsWith("\n")) {
+      process.stdout.write("\n");
+    }
   }
 } catch (error) {
   console.error(`Error: ${error instanceof Error ? error.message : "Unexpected failure."}`);
